@@ -1,7 +1,20 @@
--- 教材用の架空データベース初期化スクリプト（実在の人物・学校・サービス・認証情報は一切含まない）
+-- 教材用の架空データベース初期化スクリプト（solution：最小権限・追記専用の閲覧記録。実在の人物・学校・サービス・認証情報は含まない）
 -- 公開期限（public_until）は起動時刻からの相対値で入れる（いつ起動しても「期限切れ」「期限内」の関係が同じになるように）
 
-CREATE ROLE lab_app WITH LOGIN PASSWORD 'lab_app_demo_pass';
+CREATE ROLE lab_app WITH
+    LOGIN
+    PASSWORD 'lab_app_demo_pass'
+    NOSUPERUSER
+    NOCREATEDB
+    NOCREATEROLE
+    NOINHERIT
+    NOREPLICATION
+    NOBYPASSRLS;
+
+REVOKE ALL ON DATABASE lab_community FROM PUBLIC;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT CONNECT ON DATABASE lab_community TO lab_app;
+GRANT USAGE ON SCHEMA public TO lab_app;
 
 -- 架空 SNS の利用者（履修者・講師・授業と無関係の一般会員）
 CREATE TABLE lab_users (
@@ -92,17 +105,30 @@ INSERT INTO lab_roster_entries (community_code, full_name, student_number, grade
     ('lab-course-c-2024', '加藤 恵', 'SN24-0601', '秀（95点）', '2004-08-08', '東京都サンプル区', 'AB型',
      '趣味は旅行。連絡先メモ: 090-0000-0061 / megumi.kato@example.invalid', '活動報告：外部評価を受けて', '外部メンターの方へ。');
 
--- 閲覧の記録（main ではアプリが一度も書き込まない）
+-- 閲覧の記録（層4：許可・拒否の両方を、氏名・学生番号・トークンを含まない値だけで追記する）
 CREATE TABLE lab_access_logs (
     log_id SERIAL PRIMARY KEY,
     occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     viewer_user_id INTEGER,
-    viewer_kind TEXT NOT NULL,
-    community_code TEXT NOT NULL,
-    decision TEXT NOT NULL,
-    returned_count INTEGER NOT NULL DEFAULT 0
+    viewer_kind TEXT NOT NULL CHECK (viewer_kind IN ('anonymous', 'member', 'course_member', 'invalid_token')),
+    community_code TEXT NOT NULL CHECK (community_code ~ '^[a-z0-9-]{1,64}$' OR community_code = 'invalid_code'),
+    decision TEXT NOT NULL CHECK (decision IN (
+        'allowed_member', 'allowed_public_fields',
+        'denied_public_expired', 'denied_public_no_end_date',
+        'denied_unauthenticated', 'denied_not_member', 'denied_invalid_token', 'not_found'
+    )),
+    returned_count INTEGER NOT NULL DEFAULT 0 CHECK (returned_count >= 0)
 );
 
--- アプリの接続ロールに、すべての表への全操作を許している（閲覧記録の書き換え・削除もできる）
-GRANT ALL ON ALL TABLES IN SCHEMA public TO lab_app;
-GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO lab_app;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+
+-- 閲覧に要る表は SELECT だけ（公開範囲・期限・メンバーの書き換え、名簿の削除はできない）
+GRANT SELECT (user_id, api_token, user_kind) ON lab_users TO lab_app;
+GRANT SELECT ON lab_communities TO lab_app;
+GRANT SELECT ON lab_community_members TO lab_app;
+GRANT SELECT ON lab_roster_entries TO lab_app;
+
+-- 閲覧の記録は追記（INSERT）だけ。アプリのロールからの参照・更新・削除は 42501 で拒否される
+GRANT INSERT (viewer_user_id, viewer_kind, community_code, decision, returned_count) ON lab_access_logs TO lab_app;
+GRANT USAGE ON SEQUENCE lab_access_logs_log_id_seq TO lab_app;
