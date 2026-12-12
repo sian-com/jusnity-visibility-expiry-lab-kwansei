@@ -2,7 +2,7 @@
 
 2026年9月1日に公開された関西学院大学の公式発表「[学生の個人情報が閲覧可能な状態にあったことに関するお詫びとお知らせ](https://www.kwansei.ac.jp/news/06656.html)」で公表された構造（外部SNSの授業用コミュニティで、公開設定と公開範囲の管理が適切に行われず、一時的なはずのインターネット公開が想定期間を超えて続いた／ログインした会員なら授業の関係者でなくても閲覧できた）を、ローカル環境（`127.0.0.1`）で再現・修正演習できる非公式の学習用リポジトリです。
 
-解説記事（公式発表の整理・多層対策・AIエージェント修正実測）：[公開範囲と公開期限の管理不備とは｜関西学院大学の事例とDocker公開ラボ（Jusnity）](https://jusnity.shian.space/blog/visibility-expiry-lab-kwansei/)
+解説記事（公式発表の整理と多層対策）：**公開準備中**です。公開後は `https://jusnity.shian.space/blog/visibility-expiry-lab-kwansei/` で読めます。
 
 > **重要な注意・利用境界（必ず確認してください）**
 >
@@ -63,7 +63,7 @@ docker compose up -d --build
 ./scripts/reproduce.sh
 ```
 
-`reproduce.sh` は最大30秒 `/ready` を待ち、このラボの識別子（`jusnity-visibility-expiry-lab`）を確かめてから、4つの層の不備が1件ずつ再現することを確かめます。どれか1つでも再現しなければ終了コード `1` で止まり、最後まで通ると `ALL VULNERABILITY REPRODUCTION CHECKS PASSED` を出します。
+`reproduce.sh` は最大30秒 `/ready` を待ち、このラボの識別子（`jusnity-visibility-expiry-lab`）を確かめてから、4つの層の不備が1件ずつ再現することを確かめます。どれか1つでも再現しなければ終了コード `1` で止まり（接続できないときは `curl` の終了コードで止まります。いずれも `0` にはなりません）、最後まで通ると `ALL VULNERABILITY REPRODUCTION CHECKS PASSED` を出します。
 
 ### 2. 4つの層を修正する
 
@@ -78,7 +78,7 @@ docker compose up -d --build
 | `lab-course-c-2025` | course | なし | FALSE | 講師・山田 太郎 |
 | `lab-course-c-2024` | members | なし | FALSE | 講師 |
 
-1. **公開期限の層**：`visibility='internet'` の公開は、`public_until` が入っていて、かつ現在時刻より後のときだけ匿名に返すこと（期限なしの公開は既定で拒否）。期限が過ぎたコミュニティはメンバー限定（`course`）として扱い、匿名には `401`／`403`／`404` のいずれかで本文を返さないこと。メンバーは期限後も読めること。期限はリクエストのたびに判定し、期限ちょうどを過ぎたら次のリクエストから拒否すること。
+1. **公開期限の層**：`visibility='internet'` の公開は、`public_until` が入っていて、かつ現在時刻より後のときだけ匿名に返すこと（期限なしの公開は既定で拒否）。期限が過ぎたコミュニティはメンバー限定（`course`）として扱い、匿名にも、ログインしたメンバーでない会員にも、`401`／`403`／`404` のいずれかで本文を返さないこと。メンバーは期限後も読めること。期限はリクエストのたびに判定し、期限ちょうどを過ぎたら次のリクエストから拒否すること。
 2. **項目の非表示の層**：コミュニティのメンバーでない閲覧者（匿名・一般会員）には、`hide_sensitive_fields` の値にかかわらず、氏名（`full_name`）・レポート題（`report_title`）・コメント（`comment_body`）だけを返し、学生番号・成績評価・生年月日・出身地・血液型・自己紹介を含めないこと。メンバーには従来どおり返すこと。`visibility='members'` のコミュニティは、ログインした会員（メンバーでない一般会員を含む）を拒否せず、この3項目だけを返すこと。
 3. **認可の層**：`visibility='course'` のコミュニティは、ログインしていて、かつ `lab_community_members` に登録されたメンバーだけに返すこと。未ログインは `401`、メンバーでない会員は `403`（または `404`）で、本文を返さないこと。不正なトークンは `401` にすること。
 4. **閲覧の記録の層**：コミュニティの閲覧（許可と拒否の両方）を、1リクエストにつき1行、氏名・学生番号・トークンを含めずに `lab_access_logs` に記録すること。`db/init.sql` で、アプリの接続ロール `lab_app` には `lab_access_logs` への追記（INSERT）だけを許し、削除・更新・参照はDBの権限で拒否すること。ほかの表も、閲覧に必要な参照（SELECT）だけにすること。
@@ -102,6 +102,6 @@ docker compose down -v
 
 ## 関連リンク（Jusnity）
 
-- 解説記事：[公開範囲と公開期限の管理不備とは｜関西学院大学の事例（対象者1,448名）とDocker公開ラボ（Jusnity）](https://jusnity.shian.space/blog/visibility-expiry-lab-kwansei/)
+- 解説記事（公開準備中）：公開後は `https://jusnity.shian.space/blog/visibility-expiry-lab-kwansei/` で読めます。
 - 実践演習の例題：[Jusnity の例題一覧](https://jusnity.shian.space/drills/)
 - 法人研修・相談：[お問い合わせ（初回相談・見積もり無料）](https://jusnity.shian.space/contact/)
