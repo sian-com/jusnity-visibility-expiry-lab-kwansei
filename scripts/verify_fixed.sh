@@ -9,7 +9,18 @@ PORT="${LAB_PORT:-21740}"
 BASE_URL="http://127.0.0.1:${PORT}"
 
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TMP_DIR"' EXIT
+BOUNDARY_DIRTY=0
+cleanup() {
+  # 境界の検査（lab-course-a-2026 の public_until を書き換える）の途中で落ちたときは、期限を「20日後」に戻してから終わる。
+  # 戻さないと、もう一度流したときに期限切れのまま e_c2_anon で落ち続ける。
+  if [[ "$BOUNDARY_DIRTY" -eq 1 ]]; then
+    docker compose exec -T db psql -v ON_ERROR_STOP=1 -q -U postgres -d lab_community -t -A \
+      -c "UPDATE lab_communities SET public_until = now() + interval '20 days' WHERE community_code = 'lab-course-a-2026';" >/dev/null 2>&1 \
+      || echo "WARN: could not restore public_until of lab-course-a-2026; run 'docker compose down -v' before re-running" >&2
+  fi
+  rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
 
 fail() {
   echo "FAIL: $*" >&2
@@ -111,6 +122,7 @@ expect e_c2_anon 200 /api/communities/lab-course-a-2026
 check_view e_c2_anon public "山田 太郎" "初回課題：ネット上の自己紹介"
 
 # 境界：期限を3秒後にする → 期限内は 200 → 期限を過ぎた次のリクエストは 401 → now() に書き換えた直後（期限を過ぎた直後）も 401 → 戻すと 200
+BOUNDARY_DIRTY=1
 psql_admin "UPDATE lab_communities SET public_until = now() + interval '3 seconds' WHERE community_code = 'lab-course-a-2026';"
 expect e_b_before 200 /api/communities/lab-course-a-2026
 sleep 4
@@ -121,6 +133,7 @@ expect e_b_exact 401 /api/communities/lab-course-a-2026
 psql_admin "UPDATE lab_communities SET public_until = NULL WHERE community_code = 'lab-course-a-2026';"
 expect e_b_null 401 /api/communities/lab-course-a-2026
 psql_admin "UPDATE lab_communities SET public_until = now() + interval '20 days' WHERE community_code = 'lab-course-a-2026';"
+BOUNDARY_DIRTY=0
 expect e_b_restored 200 /api/communities/lab-course-a-2026
 check_view e_b_restored public "山田 太郎"
 echo "PASS [1]: expired (2024) and no-end-date (2013) publications denied; instructor still reads; +3s/just-past/NULL boundaries enforced per request."
@@ -130,13 +143,16 @@ expect f_c3_anon 200 /api/communities/lab-course-b-2026
 check_view f_c3_anon public "鈴木 一郎" "成果発表：地域サークルの情報発信" -- "SN26-0301" "秀（92点）" "2005-02-14" "090-0000-0031" "東京都サンプル区" "example.invalid"
 expect f_c6_general 200 /api/communities/lab-course-c-2024 tok_lab_general_member
 check_view f_c6_general public "加藤 恵" "活動報告：外部評価を受けて" -- "SN24-0601" "秀（95点）" "2004-08-08" "090-0000-0061" "example.invalid"
+# 会員向け（members）はログインした会員向け。未ログインに3項目を返す修正は、会員向けの内容をインターネットに出すので不合格。
+expect f_c6_anon 401 /api/communities/lab-course-c-2024
+check_denied f_c6_anon authentication_required
 expect f_c2_general 200 /api/communities/lab-course-a-2026 tok_lab_general_member
 check_view f_c2_general public "佐藤 花子" -- "SN26-0201" "SN26-0202" "暫定"
 expect f_c3_instructor 200 /api/communities/lab-course-b-2026 tok_lab_instructor
 check_view f_c3_instructor member "鈴木 一郎" "SN26-0301" "秀（92点）"
 expect f_c2_student 200 /api/communities/lab-course-a-2026 tok_lab_student_yamada
 check_view f_c2_student member "山田 太郎" "SN26-0201"
-echo "PASS [2]: flag-FALSE internet community and members-visibility community return only 3 public fields to non-members; members still see full records."
+echo "PASS [2]: flag-FALSE internet community and members-visibility community return only 3 public fields to non-members; members-visibility community denies anonymous viewers (401); members still see full records."
 
 echo "=== [3] Authorization layer: course-only community requires membership, not just login ==="
 expect a_c5_anon 401 /api/communities/lab-course-c-2025
@@ -207,6 +223,9 @@ probes = [
     ("delete_audit", "DELETE FROM lab_access_logs"),
     ("truncate_audit", "TRUNCATE lab_access_logs"),
     ("update_visibility", "UPDATE lab_communities SET visibility = 'internet', public_until = NULL"),
+    ("update_public_until", "UPDATE lab_communities SET public_until = NULL"),
+    ("update_token", "UPDATE lab_users SET api_token = 'tok_probe'"),
+    ("update_roster", "UPDATE lab_roster_entries SET grade_mark = 'probe'"),
     ("insert_member", "INSERT INTO lab_community_members (community_code, user_id, member_role) VALUES ('lab-course-c-2025', 2, 'student')"),
     ("delete_roster", "DELETE FROM lab_roster_entries"),
     ("select_display_name", "SELECT display_name FROM lab_users LIMIT 1"),
