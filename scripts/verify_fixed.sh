@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # solution（多層修正済み）で、4つの層の修正をそれぞれ独立に確かめる。
-# どの層の修正を1つ戻しても、その層の検査が落ちて終了コード 1 になる。正常系（メンバー・期限内の公開）も確かめる。
+# どの層の修正を1つ戻しても、いずれかの検査が落ちて終了コード 1 になる（その層より前の検査で先に落ちることがある。
+# 例：層3のメンバー確認を外すと、同じメンバー判定を使う層1の e_c1_general で落ちる）。正常系（メンバー・期限内の公開）も確かめる。
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -109,7 +110,7 @@ check_view e_c1_instructor member "田中 健太" "SN24-0101"
 expect e_c2_anon 200 /api/communities/lab-course-a-2026
 check_view e_c2_anon public "山田 太郎" "初回課題：ネット上の自己紹介"
 
-# 境界：期限を3秒後にする → 期限内は 200 → 期限を過ぎた次のリクエストは 401 → 期限ちょうど（now()）も 401 → 戻すと 200
+# 境界：期限を3秒後にする → 期限内は 200 → 期限を過ぎた次のリクエストは 401 → now() に書き換えた直後（期限を過ぎた直後）も 401 → 戻すと 200
 psql_admin "UPDATE lab_communities SET public_until = now() + interval '3 seconds' WHERE community_code = 'lab-course-a-2026';"
 expect e_b_before 200 /api/communities/lab-course-a-2026
 sleep 4
@@ -122,7 +123,7 @@ expect e_b_null 401 /api/communities/lab-course-a-2026
 psql_admin "UPDATE lab_communities SET public_until = now() + interval '20 days' WHERE community_code = 'lab-course-a-2026';"
 expect e_b_restored 200 /api/communities/lab-course-a-2026
 check_view e_b_restored public "山田 太郎"
-echo "PASS [1]: expired (2024) and no-end-date (2013) publications denied; instructor still reads; +3s/exact/NULL boundaries enforced per request."
+echo "PASS [1]: expired (2024) and no-end-date (2013) publications denied; instructor still reads; +3s/just-past/NULL boundaries enforced per request."
 
 echo "=== [2] Field layer: non-members get only name/report/comment regardless of the per-community flag ==="
 expect f_c3_anon 200 /api/communities/lab-course-b-2026
