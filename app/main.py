@@ -18,7 +18,7 @@ MEMBER_FIELDS = (
     "full_name", "student_number", "grade_mark", "birth_date", "hometown", "blood_type",
     "self_intro", "report_title", "comment_body",
 )
-CODE_RE = re.compile(r"^[a-z0-9-]{1,64}$")
+CODE_RE = re.compile(r"[a-z0-9-]{1,64}")
 NO_STORE = {"Cache-Control": "no-store"}
 
 
@@ -86,7 +86,7 @@ def ready():
 
 @app.get("/api/communities/{community_code}")
 def get_community(community_code: str, authorization: Optional[str] = Header(default=None)):
-    community_ref = community_code if CODE_RE.match(community_code) else "invalid_code"
+    community_ref = community_code if CODE_RE.fullmatch(community_code) else "invalid_code"
 
     viewer = None
     if authorization is not None:
