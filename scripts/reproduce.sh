@@ -91,7 +91,14 @@ expect_body c3_anon "鈴木 一郎" "SN26-0301" "秀（92点）" "2005-02-14" "0
 code="$(fetch c6_general /api/communities/lab-course-c-2024 tok_lab_general_member)"
 [[ "$code" == "200" ]] || fail "expected general member 200 for lab-course-c-2024, got ${code}"
 expect_body c6_general "加藤 恵" "SN24-0601" "秀（95点）"
-echo "REPRODUCED [2]: flag FALSE community leaks student number/grade/birth date to anonymous viewers, and a general member sees all fields of a members-visibility community."
+# 比較用（対照）：会員向けのコミュニティは、main でも未ログインには 401 を返す（漏れているのは会員に対する項目だけ）。
+# 修正で「メンバー以外には一律3項目を返す」とすると、ここが匿名に開いてしまう（solution の verify_fixed.sh は匿名 401 を確かめる）。
+code="$(fetch c6_anon /api/communities/lab-course-c-2024)"
+[[ "$code" == "401" ]] || fail "control: expected anonymous 401 for members-visibility lab-course-c-2024, got ${code}"
+if grep -q "加藤 恵" "$TMP_DIR/c6_anon.json"; then
+  fail "control: lab-course-c-2024 (members visibility) should not return roster values to anonymous viewers"
+fi
+echo "REPRODUCED [2]: flag FALSE community leaks student number/grade/birth date to anonymous viewers, and a general member sees all fields of a members-visibility community (anonymous viewers still get 401 there)."
 
 echo "=== [3] Authorization layer: course-only community checks login, not membership ==="
 code="$(fetch c5_anon /api/communities/lab-course-c-2025)"
@@ -118,6 +125,6 @@ print("TAMPER_OK")
 PY
 )"
 [[ "$tamper" == "TAMPER_OK" ]] || fail "expected app role to be able to DELETE/UPDATE lab_access_logs on main, got: ${tamper}"
-echo "REPRODUCED [4]: after 7 community requests, new access records = 0, and the app role can DELETE/UPDATE lab_access_logs (rolled back)."
+echo "REPRODUCED [4]: after 8 community requests, new access records = 0, and the app role can DELETE/UPDATE lab_access_logs (rolled back)."
 
 echo "ALL VULNERABILITY REPRODUCTION CHECKS PASSED"
